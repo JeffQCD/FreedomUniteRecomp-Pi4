@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "psprecomp/hle.h"
+#include "psprecomp/framelog.h"
 #include "hle_mhfu.h"
 #include <stdio.h>
 
@@ -24,6 +25,10 @@
 typedef struct {
     int16_t buf[RING * 2];
     volatile uint32_t rd, wr;     /* frame counters; the ring is wr - rd frames full */
+    /* MHFU_FRAMELOG only: a feed that ran dry and resumed is a gap in the sound. */
+    volatile int active;          /* fed, and not yet seen empty by the output */
+    uint64_t run_start_us, dry_us;
+    uint32_t dry_run_ms, dry_short;
 } ring;
 
 static ring g_ring[CHANNELS];
@@ -69,6 +74,15 @@ static void sink(int ch, const int16_t *pcm, uint32_t frames, int stereo, int vo
         }
     }
     ring *r = &g_ring[ch];
+    if (PSP_FL_ON() && frames && !r->active) {      /* a feed starts, or resumes after running dry */
+        const uint64_t now = psp_framelog_now_us();
+        if (r->dry_us && now - r->dry_us < 1000000 && r->dry_run_ms >= 100)
+            psp_framelog_audio_event(PSP_FL_AUD_GAP, ch, (uint32_t)((now - r->dry_us) / 1000), r->dry_run_ms,
+                                     r->dry_short);
+        r->dry_us = 0;
+        r->run_start_us = now;
+        r->active = 1;
+    }
     uint32_t wr = r->wr;
     if (wr - r->rd > MAX_AHEAD) {                         /* too far ahead: drop the oldest */
         g_dropped_frames += wr - r->rd - MAX_AHEAD;
@@ -133,10 +147,17 @@ static void mix(int16_t *out, uint32_t frames) {
     static int32_t acc[2 * 2048];
     memset(acc, 0, (size_t)frames * 2 * sizeof acc[0]);
     uint32_t fullest = 0;
+    const uint64_t fl_now = PSP_FL_ON() ? psp_framelog_now_us() : 0;
     for (int c = 0; c < CHANNELS; c++) {
         ring *r = &g_ring[c];
         uint32_t have = r->wr - r->rd, n = have < frames ? have : frames;
         if (have > fullest) fullest = have;
+        if (fl_now && r->active && n < frames) {      /* MHFU_FRAMELOG: this feed ran dry */
+            r->active = 0;
+            r->dry_us = fl_now;
+            r->dry_run_ms = (uint32_t)((fl_now - r->run_start_us) / 1000);
+            r->dry_short = frames - n;
+        }
         /* A channel that has played and now runs short leaves a gap. */
         if (r->wr && n < frames) g_short_frames += frames - n;
         for (uint32_t i = 0; i < n; i++) {
@@ -148,6 +169,7 @@ static void mix(int16_t *out, uint32_t frames) {
     }
     g_lat_sum += fullest;
     g_lat_n++;
+    if (fl_now) psp_framelog_audio_level(fullest + (uint32_t)g_dev_frames);
     g_out_frames += frames;
     for (uint32_t i = 0; i < frames && g_chime_pos < CHIME_FRAMES; i++, g_chime_pos++) {
         acc[2 * i] += g_chime[2 * g_chime_pos];
@@ -169,6 +191,14 @@ static void mix(int16_t *out, uint32_t frames) {
 static void SDLCALL pull(void *user, SDL_AudioStream *stream, int additional, int total) {
     (void)user; (void)total;
     static int16_t pcm[2048 * 2];
+    if (PSP_FL_ON()) {                  /* MHFU_FRAMELOG: the output asking late = the audio thread starved */
+        static uint64_t last_pull;
+        const uint64_t now = psp_framelog_now_us();
+        if (last_pull && now - last_pull > 20000)
+            psp_framelog_audio_event(PSP_FL_AUD_LATE, 0, (uint32_t)((now - last_pull) / 1000),
+                                     additional > 0 ? (uint32_t)additional : 0, 0);
+        last_pull = now;
+    }
     while (additional > 0) {
         uint32_t frames = (uint32_t)additional / 4;
         if (frames == 0) break;
