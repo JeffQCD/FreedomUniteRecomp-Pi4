@@ -631,6 +631,11 @@ int main(int argc, char **argv) {
     if (psp_mem_init() != 0) { fprintf(stderr, "out of memory\n"); return 1; }
     psp_cpu_reset();
     psp_hle_init();
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    /* The save's checksum (1.4 MB) is the game's background thread: without this
+     * it holds the CPU for 160 ms, with no picture and no music. */
+    if (!getenv("MHFU_NO_SAVE_YIELD")) psp_threadman_set_background("checkSumThread");
+#endif
     psp_io_set_root(g_root);      /* after psp_hle_init: io_init clears it */
     if (iso && psp_io_set_disc_image(iso) != 0) return 1;
     char ovl_dir[600];
