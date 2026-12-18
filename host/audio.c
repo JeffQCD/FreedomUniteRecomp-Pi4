@@ -212,6 +212,10 @@ static void SDLCALL pull(void *user, SDL_AudioStream *stream, int additional, in
 
 static SDL_AudioStream *g_stream;
 
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+static uint32_t queued(int ch) { return ch >= 0 && ch < CHANNELS ? g_ring[ch].wr - g_ring[ch].rd : 0; }
+#endif
+
 static int open_stream(void) {
     const SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, 44100 };
     g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, pull, NULL);
@@ -238,6 +242,9 @@ int mhfu_audio_start(void) {
     }
     if (open_stream() < 0) return -1;
     psp_audio_set_sink(sink);
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    psp_audio_set_queued(queued);
+#endif
     return 0;
 }
 
