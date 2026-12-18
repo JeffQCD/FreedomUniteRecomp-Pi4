@@ -3805,6 +3805,7 @@ static void gl_swap(void *user) {
     }
     const int want = vsync_env >= 0 ? vsync_env : psp_render_gl_interpolation();
     if (want != vsync) { SDL_GL_SetSwapInterval(want); vsync = want; }
+    mhfu_tv_sync_swap();
     if (!SDL_GL_SwapWindow(g_window)) SDL_SetAtomicInt(&g_remake, 1);
     else mhfu_tv_sync_swapped(g_window);
 }
