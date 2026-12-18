@@ -68,6 +68,18 @@ static long long wall_ns(void) {
 static void pace(void) {
     static long long next;
     long long now = wall_ns();
+/* A board reading the pad once per 30 fps frame falls one period behind each
+ * time, so the restart below came every 10th frame and then waited a whole period:
+ * one frame in ten ran 11 ms long. Restart without waiting. Linux ARM64 boards
+ * only; opt-out MHFU_NO_PACE_FIX=1. */
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    static int fix = -1;
+    if (fix < 0) {
+        const char *e = getenv("MHFU_NO_PACE_FIX");
+        fix = !(e && atoi(e));
+    }
+    if (fix && next && now - next > 10 * FRAME_NS) next = now - FRAME_NS;
+#endif
     if (!next || now - next > 10 * FRAME_NS) next = now;
     next += FRAME_NS;
     while ((now = wall_ns()) < next) {
