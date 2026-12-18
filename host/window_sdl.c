@@ -34,6 +34,7 @@
 #include "net/client.h"
 #include "perfhint.h"
 #include "stats.h"
+#include "tv_sync.h"
 #if MHFU_TEXPACK
 #include "texpack.h"
 #endif
@@ -3805,6 +3806,7 @@ static void gl_swap(void *user) {
     const int want = vsync_env >= 0 ? vsync_env : psp_render_gl_interpolation();
     if (want != vsync) { SDL_GL_SetSwapInterval(want); vsync = want; }
     if (!SDL_GL_SwapWindow(g_window)) SDL_SetAtomicInt(&g_remake, 1);
+    else mhfu_tv_sync_swapped(g_window);
 }
 
 /* Called as each event is queued, on whichever thread queues it: Android's
@@ -4031,6 +4033,7 @@ static void make_window(void) {
                 SDL_SetWindowFullscreenMode(g_window, &chosen);
             else if (dm)
                 SDL_SetWindowFullscreenMode(g_window, dm);
+            mhfu_tv_sync_mode(g_window, w, h);   /* a board on a TV: 59.94 Hz */
             SDL_HideCursor();
         }
         g_ui = SDL_GetWindowDisplayScale(g_window);
