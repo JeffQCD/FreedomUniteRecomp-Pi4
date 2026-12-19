@@ -17,6 +17,7 @@
 
 #include "psprecomp/mem.h"
 #include "psprecomp/render.h"
+#include "texpack_log.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
@@ -416,6 +417,7 @@ static uint32_t *decode(const char *rel, int *w, int *h, uint32_t *gl_fmt, uint3
     char path[2048];
     size_t n = 0;
     uint8_t *data = NULL;
+    const uint64_t t0 = tl_now();
     if (g_addon[0]) {                                   /* the chosen style's picture, where it has one */
         snprintf(path, sizeof path, "%s/ADDONS/%s/%s", g_pack, g_addon, rel);
         data = read_all(path, &n);
@@ -425,12 +427,17 @@ static uint32_t *decode(const char *rel, int *w, int *h, uint32_t *gl_fmt, uint3
         data = read_all(path, &n);
     }
     if (!data) return NULL;
+    const uint64_t t1 = tl_now();
     uint32_t *px = NULL;
     const size_t len = strlen(rel);
     *gl_fmt = 0;
     if (len > 5 && !SDL_strcasecmp(rel + len - 5, ".ktx2")) {
         /* What the GPU takes compressed; RGBA8 if neither (or the GL is not up yet). */
         int want = psp_render_gl_compressed_formats();
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+        /* A pack stored as ASTC has no RGBA8 to fall back on: give the GL up to 2 s to come up. */
+        for (int i = 0; want < 0 && i < 400; i++) { SDL_Delay(5); want = psp_render_gl_compressed_formats(); }
+#endif
         if (want < 0) want = 0;
         if (getenv("MHFU_TEXPACK_RGBA")) want = 0;      /* for comparing */
         px = mhfu_ktx2_decode(data, n, want, w, h, gl_fmt, bytes);
@@ -439,6 +446,8 @@ static uint32_t *decode(const char *rel, int *w, int *h, uint32_t *gl_fmt, uint3
         px = (uint32_t *)stbi_load_from_memory(data, (int)n, w, h, &comp, 4);
         if (px) *bytes = (uint32_t)*w * (uint32_t)*h * 4;
     }
+    g_tl_read_us = t1 - t0;
+    g_tl_dec_us = tl_now() - t1;
     free(data);
     return px;
 }
@@ -465,11 +474,16 @@ static int SDLCALL loader(void *arg) {
         const int fi = g_queue[--g_nq];                 /* newest first: what is on screen now */
         char rel[1024];
         snprintf(rel, sizeof rel, "%s", g_files[fi].path);
+        tl_row('S', fi, rel, g_nq, 0, 0, 0);
         SDL_UnlockMutex(g_lock);
+        const uint64_t c0 = tl_cpu();
         int w = 0, h = 0;
         uint32_t gl_fmt = 0, bytes = 0;
         uint32_t *px = decode(rel, &w, &h, &gl_fmt, &bytes);
+        const uint64_t c1 = tl_cpu();
         SDL_LockMutex(g_lock);
+        (void)c0; (void)c1;
+        tl_row('L', fi, rel, g_tl_read_us / 1e3, g_tl_dec_us / 1e3, (c1 - c0) / 1e3, bytes);
         if (px) {
             g_files[fi].rgba = px;
             g_files[fi].w = w;
@@ -544,6 +558,8 @@ static int replace(uint32_t addr, int bufw, int w, int h, int fmt, int swizzled,
     pfile *f = &g_files[fi];
     switch (f->state) {
     case F_READY: {
+        if (!psp_render_gl_upload_ok(f->bytes)) { r = PSP_REPLACE_PENDING; break; }
+        const uint64_t t0 = tl_now();
         uint32_t *copy = (uint32_t *)malloc(f->bytes);
         if (copy) {
             memcpy(copy, f->rgba, f->bytes);
@@ -554,6 +570,8 @@ static int replace(uint32_t addr, int bufw, int w, int h, int fmt, int swizzled,
             *bytes = f->bytes;
             f->used = ++g_clock;
             g_hits++;
+            (void)t0;
+            tl_row('U', fi, f->path, (tl_now() - t0) / 1e3, 0, 0, f->bytes);
             r = PSP_REPLACE_READY;
         }
         break;
@@ -561,6 +579,7 @@ static int replace(uint32_t addr, int bufw, int w, int h, int fmt, int swizzled,
     case F_UNLOADED:
         f->state = F_LOADING;
         g_queue[g_nq++] = fi;
+        tl_row('Q', fi, f->path, g_nq, 0, 0, 0);
         SDL_SignalCondition(g_wake);
         /* fall through */
     case F_LOADING:
