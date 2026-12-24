@@ -635,7 +635,10 @@ int main(int argc, char **argv) {
 #if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
     /* The save's checksum (1.4 MB) is the game's background thread: without this
      * it holds the CPU for 160 ms, with no picture and no music. */
-    if (!getenv("MHFU_NO_SAVE_YIELD")) psp_threadman_set_background("checkSumThread");
+    if (!getenv("MHFU_NO_SAVE_YIELD")) psp_threadman_add_background("checkSumThread", PSP_BG_ANYONE);
+    /* The hash of what an area load has just read (2 MB): it kept the main thread
+     * waiting 4 ms at a time, and the frame came out late. */
+    if (!getenv("MHFU_NO_SHA1_YIELD")) psp_threadman_add_background("sha1Thread", PSP_BG_WOKEN);
 #endif
     psp_io_set_root(g_root);      /* after psp_hle_init: io_init clears it */
     if (iso && psp_io_set_disc_image(iso) != 0) return 1;
