@@ -28,5 +28,11 @@ int mhfu_texpack_textures(void);
 int mhfu_texpack_styles(void);
 const char *mhfu_texpack_style(int i);
 const char *mhfu_texpack_style_in_use(void);
+/* An area's overlay ("stage139.ovl") was loaded: texpack_stage.h. */
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+void mhfu_texpack_stage(const char *name);
+#else
+#define mhfu_texpack_stage(name) ((void)0)
+#endif
 
 #endif

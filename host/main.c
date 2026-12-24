@@ -45,6 +45,7 @@
 #include "gamepad.h"
 #include "hle_mhfu.h"
 #include "input.h"
+#include "iso_warm.h"
 #include "libfont.h"
 #include "lobby.h"
 #include "mods.h"
@@ -638,6 +639,7 @@ int main(int argc, char **argv) {
 #endif
     psp_io_set_root(g_root);      /* after psp_hle_init: io_init clears it */
     if (iso && psp_io_set_disc_image(iso) != 0) return 1;
+    mhfu_iso_warm(iso);
     char ovl_dir[600];
     snprintf(ovl_dir, sizeof ovl_dir, "%s/../overlays", g_root);
     mhfu_hle_register(ovl_dir);

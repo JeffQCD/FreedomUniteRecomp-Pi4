@@ -4,6 +4,9 @@
  *   S  the loader took it
  *   L  loaded: v1 read ms, v2 decode ms, v3 CPU ms of the loader's thread, bytes
  *   U  handed over for the upload: v1 ms of the copy, bytes
+ *   P  the same, ahead of the area's scene (texpack_stage.h; its Q has v2 1)
+ *   E, C, F  an area's overlay loaded, its first frame, its list closed: file is
+ *      the list's length, v1 the pictures sent ahead, v2 those missing (C), late (F)
  * Every call is made under g_lock, except the clocks. */
 #ifndef MHFU_TEXPACK_LOG_H
 #define MHFU_TEXPACK_LOG_H
@@ -31,6 +34,7 @@ static void tl_row(char kind, int fi, const char *path, double v1, double v2, do
         if (f) { setvbuf(f, NULL, _IOFBF, 1 << 18); fprintf(f, "t_ms,kind,file,v1,v2,v3,bytes,path\n"); }
     }
     if (f) fprintf(f, "%.3f,%c,%d,%.3f,%.3f,%.3f,%u,%s\n", psp_framelog_t_ms(), kind, fi, v1, v2, v3, bytes, path);
+    if (f && (kind == 'E' || kind == 'C' || kind == 'F')) fflush(f);   /* the game may end without closing it */
 }
 #else
 static uint64_t g_tl_read_us, g_tl_dec_us;

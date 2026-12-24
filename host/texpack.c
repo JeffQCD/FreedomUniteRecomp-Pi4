@@ -452,6 +452,8 @@ static uint32_t *decode(const char *rel, int *w, int *h, uint32_t *gl_fmt, uint3
     return px;
 }
 
+#include "texpack_stage.h"
+
 /* Pictures past the budget go, oldest first (they load again when wanted). */
 static void trim_budget(void) {
     while (g_bytes > g_budget) {
@@ -470,7 +472,7 @@ static int SDLCALL loader(void *arg) {
     (void)arg;
     SDL_LockMutex(g_lock);
     for (;;) {
-        while (!g_nq) SDL_WaitCondition(g_wake, g_lock);
+        while (!g_nq) if (!stage_save()) SDL_WaitCondition(g_wake, g_lock);
         const int fi = g_queue[--g_nq];                 /* newest first: what is on screen now */
         char rel[1024];
         snprintf(rel, sizeof rel, "%s", g_files[fi].path);
@@ -556,6 +558,13 @@ static int replace(uint32_t addr, int bufw, int w, int h, int fmt, int swizzled,
     int r = PSP_REPLACE_NONE;
     SDL_LockMutex(g_lock);
     pfile *f = &g_files[fi];
+    stage_note(fi);
+    if (psp_render_gl_tex_held(fi)) {                   /* on the GPU already: nothing to hand over */
+        f->used = ++g_clock;
+        g_hits++;
+        SDL_UnlockMutex(g_lock);
+        return PSP_REPLACE_READY;
+    }
     switch (f->state) {
     case F_READY: {
         if (!psp_render_gl_upload_ok(f->bytes)) { r = PSP_REPLACE_PENDING; break; }
@@ -681,6 +690,7 @@ int mhfu_texpack_init(const char *root) {
 #else
     g_budget = (uint64_t)(mb ? atoi(mb) : 768) << 20;
 #endif
+    stage_init();
     if (!g_lock || !g_wake || !g_queue || !SDL_CreateThread(loader, "texpack", NULL)) {
         printf("texpack: could not start its loader\n");
         return -1;
