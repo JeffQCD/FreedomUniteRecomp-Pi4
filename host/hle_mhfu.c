@@ -30,7 +30,6 @@
 #include "psprecomp/dispatch.h"
 #include "psprecomp/mem.h"
 #include "psprecomp/recomp_rt.h"
-#include "psprecomp/render.h"
 
 /* ---- sceUmdUser ------------------------------------------------------------ */
 
@@ -597,7 +596,6 @@ static void check_overlays(void) {
             fprintf(stderr, "mhfu: overlay slot %d: %s (%08X) loaded, recompiled code switched in\n",
                     i, name, hash);
             if (!strncmp(name, "stage", 5)) mhfu_hunter_trace_area();
-            if (!strncmp(name, "stage", 5)) psp_render_gl_loading(mhfu_in_lobby());
             if (!strncmp(name, "stage", 5)) mhfu_texpack_stage(name);
         } else {
             g_ovl_missing++;
